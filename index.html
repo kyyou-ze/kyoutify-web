@@ -3,6 +3,18 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    // Kalau situs dipasang di path tanpa garis miring (mis. /kyoutify),
+    // samakan base URL agar aset relatif tetap mengarah ke folder yang benar.
+    (function () {
+      var path = location.pathname;
+      if (!/\/$/.test(path) && !/\.[a-z0-9]+$/i.test(path)) {
+        var base = document.createElement('base');
+        base.href = path + '/';
+        document.head.appendChild(base);
+      }
+    })();
+  </script>
   <title>Kyoutify — Pemutar Musik Lokal Android</title>
   <meta name="description" content="Unduh Kyoutify, pemutar musik lokal Android bergaya gelap minimalis. Playback latar belakang, lirik tersinkron, playlist, equalizer, dan katalog Internet Archive." />
   <meta name="theme-color" content="#121316" />

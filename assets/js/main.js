@@ -8,6 +8,7 @@
   const REPO = 'kyyou-ze/kyoutify-';
   const RELEASES_API = `https://api.github.com/repos/${REPO}/releases?per_page=10`;
   const RELEASES_PAGE = `https://github.com/${REPO}/releases`;
+  const PROXY_API = 'api/release';
   const CACHE_KEY = 'kyoutify-release-v2';
   const CACHE_TTL = 10 * 60 * 1000;
   const FALLBACK_SIZE = '±21 MB';
@@ -64,12 +65,44 @@
   function versionLabel(release) {
     const tag = release.tag_name || '';
     const name = release.name || '';
-    const fromTag = tag.match(/build[-_.]?(\d+)/i);
-    const fromName = name.match(/#\s*(\d+)/);
+    const fromTag = tag.match(/build[-_.]?(\d+)\b/i);
+    const fromName = name.match(/#\s*(\d+)\b/);
     const num = fromTag ? fromTag[1] : fromName ? fromName[1] : null;
     if (num) return `Build #${num}`;
-    if (name) return name.replace(/^Kyoutify\s*/i, '').trim() || name;
+    if (name) return name.replace(/^Kyoutify\s*(build\s*)?/i, '').trim() || name;
     return tag || 'Terbaru';
+  }
+
+  // Metadata mengikuti domain saat ini: aman dipakai di GitHub Pages,
+  // Vercel, subdomain, maupun path seperti /kyoutify/.
+  function baseUrl() {
+    let path = location.pathname;
+    if (/\/index\.html?$/i.test(path)) path = path.replace(/\/index\.html?$/i, '/');
+    if (!path.endsWith('/')) path = `${path}/`;
+    return `${location.origin}${path}`;
+  }
+
+  function syncBaseMetadata() {
+    const base = baseUrl();
+    const canonical = $('link[rel="canonical"]');
+    if (canonical) canonical.href = base;
+
+    const setMeta = (selector, value) => {
+      const el = $(selector);
+      if (el) el.setAttribute('content', value);
+    };
+    setMeta('meta[property="og:url"]', base);
+    setMeta('meta[property="og:image"]', `${base}assets/img/og.png`);
+    setMeta('meta[name="twitter:image"]', `${base}assets/img/og.png`);
+
+    const schema = $('script[type="application/ld+json"]');
+    if (schema) {
+      try {
+        const json = JSON.parse(schema.textContent);
+        json.image = `${base}assets/img/icon-512.png`;
+        schema.textContent = JSON.stringify(json, null, 2);
+      } catch (_) { /* biarkan schema statis */ }
+    }
   }
 
   /* ---------------------------------------------------------- apply state */
@@ -122,6 +155,47 @@
     };
   }
 
+  function normalizeProxy(payload) {
+    if (!payload || !payload.asset || !payload.asset.url) return null;
+    const release = { tag_name: payload.tag || '', name: payload.name || '' };
+    return {
+      version: versionLabel(release),
+      size: formatSize(payload.asset.size),
+      date: formatDate(payload.published_at),
+      url: payload.asset.url,
+      filename: payload.asset.name || 'kyoutify.apk',
+      releaseUrl: payload.html_url || RELEASES_PAGE,
+      tag: payload.tag || '',
+      fetchedAt: Date.now(),
+    };
+  }
+
+  async function fetchLatest() {
+    // Di Vercel, /api/release memakai cache CDN dan token server opsional.
+    // Di hosting statis (GitHub Pages/Pterodactyl), proxy tidak ada dan
+    // permintaan otomatis jatuh ke GitHub API.
+    try {
+      const local = await fetch(PROXY_API, {
+        headers: { Accept: 'application/json' },
+      });
+      if (local.ok) {
+        const latest = normalizeProxy(await local.json());
+        if (latest) return latest;
+      }
+    } catch (_) { /* proxy tidak tersedia */ }
+
+    const response = await fetch(RELEASES_API, {
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error(`GitHub API ${response.status}`);
+
+    const releases = await response.json();
+    return Array.isArray(releases)
+      ? releases.map(normalizeRelease).find(Boolean)
+      : null;
+  }
+
   function readCache() {
     try {
       const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
@@ -146,16 +220,7 @@
     }
 
     try {
-      const response = await fetch(RELEASES_API, {
-        headers: { Accept: 'application/vnd.github+json' },
-        cache: 'no-store',
-      });
-      if (!response.ok) throw new Error(`GitHub API ${response.status}`);
-
-      const releases = await response.json();
-      const latest = Array.isArray(releases)
-        ? releases.map(normalizeRelease).find(Boolean)
-        : null;
+      const latest = await fetchLatest();
 
       if (!latest) {
         // Belum ada rilis berisi APK. Tetap arahkan ke halaman rilis.
@@ -180,5 +245,6 @@
     }
   }
 
+  syncBaseMetadata();
   loadRelease();
 })();
