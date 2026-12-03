@@ -1,8 +1,8 @@
 /* Serverless proxy opsional untuk Vercel.
-   Menyimpan hasil GitHub Releases di cache CDN supaya situs tetap cepat
-   dan tidak mudah kena rate limit saat ramai.
+   Selalu mengambil rilis terbaru tanpa cache CDN agar APK baru langsung
+   terlihat. Token server opsional membuat kuota GitHub API lebih lega.
 
-   Di GitHub Pages / Pterodactyl, file ini tidak dieksekusi; main.js
+   Di GitHub Pages / hosting statis, file ini tidak dieksekusi; main.js
    otomatis memakai GitHub API langsung sebagai fallback. */
 
 const REPO = process.env.KYOUTIFY_REPO || 'kyyou-ze/kyoutify-';
@@ -27,7 +27,9 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=86400');
+  // Selalu ambil data terbaru. GitHub API sendiri sudah cukup cepat;
+  // cache lama membuat APK baru terasa telat muncul di situs.
+  res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
 
   try {
     const headers = {

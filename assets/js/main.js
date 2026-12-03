@@ -9,8 +9,7 @@
   const RELEASES_API = `https://api.github.com/repos/${REPO}/releases?per_page=10`;
   const RELEASES_PAGE = `https://github.com/${REPO}/releases`;
   const PROXY_API = 'api/release';
-  const CACHE_KEY = 'kyoutify-release-v2';
-  const CACHE_TTL = 10 * 60 * 1000;
+  const CACHE_KEY = 'kyoutify-release-v3';
   const FALLBACK_SIZE = '±21 MB';
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -171,12 +170,13 @@
   }
 
   async function fetchLatest() {
-    // Di Vercel, /api/release memakai cache CDN dan token server opsional.
-    // Di hosting statis (GitHub Pages/Pterodactyl), proxy tidak ada dan
+    // Di Vercel, /api/release selalu mengambil data terbaru dan bisa memakai
+    // token server opsional. Di hosting statis, proxy tidak ada dan
     // permintaan otomatis jatuh ke GitHub API.
     try {
       const local = await fetch(PROXY_API, {
         headers: { Accept: 'application/json' },
+        cache: 'no-store',
       });
       if (local.ok) {
         const latest = normalizeProxy(await local.json());
@@ -213,25 +213,26 @@
   }
 
   async function loadRelease() {
+    // Cache lokal hanya dipakai bila API gagal, bukan untuk menunda update.
     const cached = readCache();
-    if (cached) {
-      apply(cached.data);
-      if (Date.now() - cached.savedAt < CACHE_TTL) return;
-    }
 
     try {
       const latest = await fetchLatest();
 
       if (!latest) {
-        // Belum ada rilis berisi APK. Tetap arahkan ke halaman rilis.
-        apply({
-          version: 'Build terbaru',
-          size: FALLBACK_SIZE,
-          date: '—',
-          url: RELEASES_PAGE,
-          filename: 'kyoutify.apk',
-          releaseUrl: RELEASES_PAGE,
-        });
+        // Belum ada rilis berisi APK. Pakai cache terakhir atau halaman rilis.
+        if (cached) {
+          apply(cached.data);
+        } else {
+          apply({
+            version: 'Build terbaru',
+            size: FALLBACK_SIZE,
+            date: '—',
+            url: RELEASES_PAGE,
+            filename: 'kyoutify.apk',
+            releaseUrl: RELEASES_PAGE,
+          });
+        }
         return;
       }
 
@@ -239,7 +240,9 @@
       writeCache(latest);
     } catch (error) {
       // Offline / rate limit: cache lama tetap dipakai bila ada.
-      if (!cached) {
+      if (cached) {
+        apply(cached.data);
+      } else {
         console.info('Kyoutify: memakai tautan rilis statis.', error);
       }
     }
